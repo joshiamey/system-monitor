@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Monitor</title>
+<style>
+  :root {
+    --bg: #0d0d0d;
+    --card: #1a1a1a;
+    --line: #2e2e2e;
+    --text: #f5f5f5;
+    --muted: #8a8a8a;
+    --track: #2a2a2a;
+    --teal: #2dd4bf;
+    --teal-soft: #34d399;
+    --badge-bg: #10302c;
+    --pink: #ec4899;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .topline { height: 1px; background: var(--line); margin: 6px 0 18px; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
+  }
+  @media (max-width: 1200px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 680px)  { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  /* sparklines sit flush with the card's bottom + side edges */
+  .spark {
+    display: block;
+    margin: auto -18px -18px -18px;
+    width: calc(100% + 36px);
+    height: 46px;
+  }
+  .spark.small { height: 26px; margin: 2px 0 0; width: 100%; }
+
+  .card-head {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 14px; min-width: 0;
+  }
+  .badge {
+    width: 30px; height: 30px; flex: none;
+    border-radius: 8px;
+    background: var(--badge-bg);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--teal-soft);
+  }
+  .badge svg { width: 17px; height: 17px; }
+  .card-title {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-head .right {
+    margin-left: auto; flex: none;
+    font-size: 12px; color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .big { font-size: 32px; font-weight: 700; line-height: 1.1; letter-spacing: -0.5px; }
+  .big .unit { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 4px;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .bar { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 3px; background: var(--teal);
+             transition: width .4s ease; }
+  .bar.pink > i { background: var(--pink); }
+  .bar.amber > i { background: var(--amber); }
+
+  .vram-row { margin-top: 14px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+  .vram-row b { color: var(--text); font-weight: 600; }
+
+  /* per-core bars */
+  .cores { display: flex; gap: 3px; height: 28px; margin: 14px 0 10px; }
+  .cores i {
+    flex: 1; background: #262626; border-radius: 2px;
+    position: relative; min-width: 0;
+  }
+  .cores i b {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    background: var(--teal); border-radius: 2px;
+    transition: height .3s ease;
+  }
+
+  .proc-row {
+    display: flex; align-items: baseline; gap: 6px;
+    font-size: 12px; color: var(--muted);
+    margin-bottom: 12px; min-width: 0;
+  }
+  .proc-row .name { color: var(--text); font-weight: 600;
+                    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proc-row .pct { margin-left: auto; flex: none; }
+
+  .legend { display: flex; flex-direction: column; gap: 5px; margin: 12px 0; font-size: 12px; color: var(--muted); }
+  .legend .row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .legend .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .legend .row span.txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend .row .val { margin-left: auto; flex: none; color: var(--text); font-weight: 600; }
+
+  .swap-row { display: flex; align-items: baseline; gap: 8px; font-size: 12px;
+              color: var(--muted); margin: 4px 0 6px; }
+  .swap-row .val { color: var(--text); font-weight: 600; }
+  .swap-row .lbl { flex: none; }
+
+  /* disk & network card */
+  .section-label {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin: 14px 0 8px;
+  }
+  .section-label:first-of-type { margin-top: 4px; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .io-cell { min-width: 0; }
+  .io-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .io-head .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .io-val { font-size: 15px; font-weight: 700; margin: 2px 0 4px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drive-row { display: flex; align-items: baseline; gap: 8px; font-size: 12px;
+               color: var(--muted); margin-bottom: 6px; }
+  .drive-row .val { color: var(--text); font-weight: 600; }
+
+  .dash { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="topline"></div>
+
+<div class="grid">
+
+  <!-- ============ GPU ============ -->
+  <section class="card" id="gpu-card">
+    <div class="card-head">
+      <div class="badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="6" width="12" height="12" rx="2"/>
+          <rect x="9" y="9" width="6" height="6" rx="1"/>
+          <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>
+        </svg>
+      </div>
+      <div class="card-title" id="gpu-name">GPU</div>
+      <div class="right" id="gpu-pcie"></div>
+    </div>
+    <div class="big"><span id="gpu-util" class="dash">–</span><span class="unit">% load</span></div>
+    <div class="sub" id="gpu-sub"></div>
+    <div class="vram-row" id="vram-row"></div>
+    <div class="bar pink"><i id="vram-bar" style="width:0%"></i></div>
+    <canvas class="spark" id="gpu-spark"></canvas>
+  </section>
+
+  <!-- ============ CPU ============ -->
+  <section class="card">
+    <div class="card-head">
+      <div class="badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="5" width="14" height="14" rx="2"/>
+          <rect x="9" y="9" width="6" height="6"/>
+          <path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>
+        </svg>
+      </div>
+      <div class="card-title">CPU</div>
+      <div class="right" id="cpu-right"></div>
+    </div>
+    <div class="big"><span id="cpu-util" class="dash">–</span><span class="unit">%</span></div>
+    <div class="sub" id="cpu-sub"></div>
+    <div class="cores" id="cores"></div>
+    <div class="proc-row" id="cpu-proc"></div>
+    <canvas class="spark" id="cpu-spark"></canvas>
+  </section>
+
+  <!-- ============ Memory ============ -->
+  <section class="card">
+    <div class="card-head">
+      <div class="badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="7" width="18" height="10" rx="1"/>
+          <path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 7V4M18 7V4"/>
+        </svg>
+      </div>
+      <div class="card-title">Memory</div>
+      <div class="right" id="mem-right"></div>
+    </div>
+    <div class="big"><span id="mem-used" class="dash">–</span><span class="unit" id="mem-total"></span></div>
+    <div class="sub" id="mem-avail"></div>
+    <div class="bar" style="margin-top:12px"><i id="mem-bar" style="width:0%"></i></div>
+    <div class="legend">
+      <div class="row">
+        <span class="dot" style="background:var(--teal)"></span>
+        <span class="txt" id="mem-top-name">—</span>
+        <span class="val" id="mem-top-val"></span>
+      </div>
+      <div class="row">
+        <span class="dot" style="background:#4b4b4b"></span>
+        <span class="txt">Other apps</span>
+        <span class="val" id="mem-other-val"></span>
+      </div>
+    </div>
+    <div class="swap-row">
+      <span class="lbl">Swap</span>
+      <span class="val" id="swap-val"></span>
+    </div>
+    <div class="bar amber"><i id="swap-bar" style="width:0%"></i></div>
+    <canvas class="spark" id="mem-spark"></canvas>
+  </section>
+
+  <!-- ============ Disk & network ============ -->
+  <section class="card">
+    <div class="card-head">
+      <div class="badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="7" rx="2"/>
+          <rect x="3" y="13" width="18" height="7" rx="2"/>
+          <path d="M7 7.5h.01M7 16.5h.01"/>
+        </svg>
+      </div>
+      <div class="card-title">Disk and network</div>
+    </div>
+
+    <div class="drive-row">
+      <span>Models drive</span>
+      <span class="val" id="drive-val"></span>
+    </div>
+    <div class="bar amber"><i id="drive-bar" style="width:0%"></i></div>
+
+    <div class="section-label">Disk</div>
+    <div class="cols2">
+      <div class="io-cell">
+        <div class="io-head"><span class="dot" style="background:var(--teal)"></span>Read</div>
+        <div class="io-val" id="disk-r">–</div>
+        <canvas class="spark small" id="disk-r-spark"></canvas>
+      </div>
+      <div class="io-cell">
+        <div class="io-head"><span class="dot" style="background:var(--amber)"></span>Write</div>
+        <div class="io-val" id="disk-w">–</div>
+        <canvas class="spark small" id="disk-w-spark"></canvas>
+      </div>
+    </div>
+
+    <div class="section-label">Network</div>
+    <div class="cols2">
+      <div class="io-cell">
+        <div class="io-head"><span class="dot" style="background:var(--teal)"></span>In</div>
+        <div class="io-val" id="net-in">–</div>
+        <canvas class="spark small" id="net-in-spark"></canvas>
+      </div>
+      <div class="io-cell">
+        <div class="io-head"><span class="dot" style="background:var(--amber)"></span>Out</div>
+        <div class="io-val" id="net-out">–</div>
+        <canvas class="spark small" id="net-out-spark"></canvas>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const C = {
+  teal: css("--teal"), pink: css("--pink"), amber: css("--amber"),
+};
+
+/* ---------- formatting ---------- */
+const gib = b => (b / 2**30);
+const fmtGib = (b, d = 1) => gib(b).toFixed(d) + " GiB";
+const fmtRate = bps => {
+  if (bps == null) return "–";
+  if (bps >= 1e9) return (bps / 1e9).toFixed(2) + " GB/s";
+  if (bps >= 1e6) return (bps / 1e6).toFixed(1) + " MB/s";
+  if (bps >= 1e3) return (bps / 1e3).toFixed(1) + " KB/s";
+  return Math.round(bps) + " B/s";
+};
+const fmtF = c => c == null ? "–" : Math.round(c * 9 / 5 + 32) + "°F";
+const shortGpu = n => !n ? "GPU" : n.replace(/^NVIDIA\s+GeForce\s+/i, "");
+
+/* ---------- sparklines (angular, flush to card edges) ---------- */
+function drawSpark(canvas, data, color, opts = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (!data || data.length < 2) return;
+
+  let maxV = opts.max;
+  if (maxV == null) {
+    maxV = 0;
+    for (const v of data) if (v != null && v > maxV) maxV = v;
+    maxV = maxV <= 0 ? 1 : maxV * 1.15;
+  }
+  const n = data.length;
+  const step = w / (n - 1);
+  const yOf = v => h - 1.5 - ((v == null ? 0 : v) / maxV) * (h - 4);
+
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i < n; i++) {
+    const v = data[i];
+    if (v == null) continue;
+    const x = i * step, y = yOf(v);
+    if (!started) { ctx.moveTo(x, y); started = true; }
+    else ctx.lineTo(x, y);
+  }
+  if (!started) return;
+
+  if (opts.fill) {
+    ctx.save();
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, color + "59");   // ~35% alpha
+    g.addColorStop(1, color + "00");
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+    // re-stroke the line on top
+    ctx.beginPath();
+    started = false;
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      if (v == null) continue;
+      const x = i * step, y = yOf(v);
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    }
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "miter";
+  ctx.stroke();
+}
+
+/* ---------- core bars ---------- */
+const coresEl = $("cores");
+let coreBars = [];
+function buildCoreBars(n) {
+  coresEl.textContent = "";
+  coreBars = [];
+  for (let i = 0; i < n; i++) {
+    const bar = document.createElement("i");
+    const fill = document.createElement("b");
+    fill.style.height = "0%";
+    bar.appendChild(fill);
+    coresEl.appendChild(bar);
+    coreBars.push(fill);
+  }
+}
+
+/* ---------- render ---------- */
+function render(data) {
+  const cur = data.current;
+  const hist = data.history || [];
+  if (!cur) return;
+  const gpu = cur.gpu;
+
+  /* GPU */
+  if (gpu) {
+    $("gpu-name").textContent = shortGpu(gpu.name);
+    $("gpu-pcie").textContent = gpu.pcie_gen != null
+      ? "PCIe " + gpu.pcie_gen.toFixed(1) + " x" + Math.round(gpu.pcie_width) : "";
+    $("gpu-util").textContent = gpu.util != null ? Math.round(gpu.util) : "–";
+    $("gpu-util").classList.remove("dash");
+    const bits = [];
+    if (gpu.temp != null) bits.push(fmtF(gpu.temp));
+    if (gpu.power != null) bits.push(Math.round(gpu.power) + " W");
+    bits.push(cur.energy_wh.toFixed(2) + " Wh used");
+    $("gpu-sub").textContent = bits.join(" · ");
+    if (gpu.mem_total) {
+      $("vram-row").innerHTML =
+        "<b>" + (gpu.mem_used / 1024).toFixed(1) + " GiB</b> / " +
+        (gpu.mem_total / 1024).toFixed(1) + " GiB";
+      $("vram-bar").style.width =
+        Math.min(100, gpu.mem_used / gpu.mem_total * 100) + "%";
+    }
+  }
+
+  /* CPU */
+  $("cpu-util").textContent = Math.round(cur.cpu);
+  $("cpu-util").classList.remove("dash");
+  $("cpu-right").textContent =
+    (cur.cpu_temp != null ? fmtF(cur.cpu_temp) + " · " : "") +
+    "load " + cur.load1.toFixed(2);
+  $("cpu-sub").textContent =
+    (cur.cpu_name ? cur.cpu_name + " · " : "") + cur.cpu_threads + " cores";
+  const cores = cur.cores || [];
+  if (coreBars.length !== cores.length) buildCoreBars(cores.length);
+  cores.forEach((v, i) => { coreBars[i].style.height = Math.max(2, v) + "%"; });
+  const top = cur.top || {};
+  $("cpu-proc").innerHTML = top.cpu_name
+    ? '<span class="name"></span><span class="pct"></span>'
+    : "";
+  if (top.cpu_name) {
+    $("cpu-proc").querySelector(".name").textContent = top.cpu_name;
+    $("cpu-proc").querySelector(".name").title = top.cpu_name;
+    // process CPU% is summed across cores; express it relative to the machine
+    const machinePct = top.cpu_pct / (cur.cpu_threads || 1) * 100;
+    $("cpu-proc").querySelector(".pct").textContent =
+      Math.round(machinePct) + "% of the machine";
+  }
+
+  /* Memory */
+  $("mem-right").textContent = Math.round(cur.ram) + "% used";
+  $("mem-used").textContent = gib(cur.ram_used).toFixed(1);
+  $("mem-total").textContent = "/ " + gib(cur.ram_total).toFixed(1) + " GiB";
+  $("mem-avail").textContent = fmtGib(cur.ram_avail) + " available";
+  $("mem-bar").style.width = Math.min(100, cur.ram) + "%";
+  if (top.mem_name) {
+    $("mem-top-name").textContent = top.mem_name;
+    $("mem-top-name").title = top.mem_name;
+    $("mem-top-val").textContent = fmtGib(top.mem_bytes);
+    $("mem-other-val").textContent =
+      fmtGib(Math.max(0, cur.ram_used - top.mem_bytes), 2);
+  } else {
+    $("mem-top-name").textContent = "—";
+    $("mem-top-val").textContent = "";
+    $("mem-other-val").textContent = fmtGib(cur.ram_used, 2);
+  }
+  $("swap-val").textContent =
+    gib(cur.swap_used).toFixed(2) + " GiB / " + gib(cur.swap_total).toFixed(2) + " GiB";
+  $("swap-bar").style.width = Math.min(100, cur.swap) + "%";
+
+  /* Disk & network */
+  const d = cur.disk;
+  if (d && d.total) {
+    $("drive-val").textContent =
+      fmtGib(d.free, 0) + " free of " + fmtGib(d.total, 1);
+    $("drive-bar").style.width =
+      Math.min(100, (1 - d.free / d.total) * 100) + "%";
+  }
+  $("disk-r").textContent = fmtRate(cur.io.read);
+  $("disk-w").textContent = fmtRate(cur.io.write);
+  $("net-in").textContent = fmtRate(cur.net.in);
+  $("net-out").textContent = fmtRate(cur.net.out);
+
+  /* sparklines */
+  drawSpark($("gpu-spark"), hist.map(s => s.gpu), C.pink, { max: 100 });
+  drawSpark($("cpu-spark"), hist.map(s => s.cpu), C.teal, { max: 100 });
+  drawSpark($("mem-spark"), hist.map(s => s.ram), C.teal, { max: 100, fill: true });
+  drawSpark($("disk-r-spark"), hist.map(s => s.disk_r), C.teal);
+  drawSpark($("disk-w-spark"), hist.map(s => s.disk_w), C.amber);
+  drawSpark($("net-in-spark"), hist.map(s => s.net_in), C.teal);
+  drawSpark($("net-out-spark"), hist.map(s => s.net_out), C.amber);
+}
+
+/* ---------- polling ---------- */
+async function tick() {
+  try {
+    const res = await fetch("/api/stats", { cache: "no-store" });
+    render(await res.json());
+  } catch (e) { /* server restarting; keep last render */ }
+}
+tick();
+setInterval(tick, 1000);
+window.addEventListener("resize", () => tick());
+</script>
+</body>
+</html>
